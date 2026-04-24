@@ -1,0 +1,394 @@
+---
+title: "The Mechanics and Morals of LLMs"
+subtitle: "From Statistical Attention to Human Alignment"
+author: "**Omkar Ninav**"
+institute: "M.Sc. Statistics | AI/ML Research Intern"
+date: "April 2026"
+format: 
+  revealjs:
+    theme: [moon] # 'dark' or 'moon' works well for tech
+    transition: slide
+    # logo: nptel_logo.png # Add if you have the image file
+    footer: "NPTEL LLM Course Presentation"
+    self-contained: true
+    slide-number: true
+    # center: true
+    smaller: true
+    scrollable: true
+    code-fold: true
+    header-includes: |
+      <style>
+      /* 1. Target the global viewport */
+      .reveal-viewport {
+        -ms-overflow-style: none !important;
+        scrollbar-width: none !important;
+      }
+      .reveal-viewport::-webkit-scrollbar {
+        display: none !important;
+      }
+      
+      /* 2. Target the slide container specifically */
+      .reveal .slides section {
+        -ms-overflow-style: none !important;
+        scrollbar-width: none !important;
+      }
+      .reveal .slides section::-webkit-scrollbar {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
+      }
+      
+      /* 3. Target the scrollable class Quarto uses */
+      .scrollable {
+        -ms-overflow-style: none !important;
+        scrollbar-width: none !important;
+      }
+      .scrollable::-webkit-scrollbar {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
+      }
+      </style>
+---
+
+
+## {.center}
+### Today's Roadmap: 10 Minutes, 2 Pillars
+
+* **Pillar 1: The Statistical Mechanics of Self-Attention**
+    * Why high-dimensional dot products require scaling.
+    * A formal variance proof for the $\sqrt{d_k}$ factor.
+* **Pillar 2: RLHF & The Bradley-Terry Model**
+    * How we bridge the gap between "Next Token Prediction" and "Human Values."
+    * Pairwise preference logic and Reward Modeling.
+
+::: {.notes}
+"Good morning/afternoon everyone. My name is Omkar, and today I want to peel back the curtain on two critical components of Large Language Models. 
+
+As a Statistics student, I find the 'magic' of AI is often just elegant probability theory in disguise. In the next 10 minutes, we’ll move from the raw mathematical engine of the Transformer to the ethical framework that keeps these models aligned with human intent."
+:::
+
+## The Bottleneck of Sequence Modeling {.center}
+
+* **The Pre-2017 Era:** Dominated by Recurrent Neural Networks (RNNs) and LSTMs.
+* **The Sequential Constraint:** Tokens are processed one by one. To understand token $n$, the model must first pass through $n-1$ hidden states.
+* **The Vanishing Gradient:** In long sequences (e.g., a 500-word essay), the signal from the first word often "dies out" before reaching the last word.
+* **Path Length:** * RNNs: $O(n)$ distance between distant tokens.
+    * Transformers: **$O(1)$** distance—every word is one "jump" away from every other word.
+
+::: {.notes}
+"Before 2017, we relied on RNNs. Think of an RNN like a person reading a sentence through a straw—you only see one word at a time and have to remember everything that came before. 
+
+Mathematically, this creates a 'Vanishing Gradient' problem. If a sentence is long, the backpropagation signal becomes so small that the model effectively 'forgets' the start of the sentence. Transformers changed this by making the distance between any two words exactly one step, regardless of how far apart they are."
+:::
+
+
+# 1. The Statistical Mechanics of Self-Attention
+
+
+::: {.notes}
+"Now that we have the intuition of Queries, Keys, and Values, let’s look at how the Transformer actually computes these relationships. We are moving from the conceptual 'Library' to the high-dimensional vector space where the actual learning happens. This is where we define the formal Attention mechanism."
+:::
+
+## 1.1. The Q, K, V Logic {.center}
+### Information Retrieval Analogy
+
+Self-Attention transforms each input embedding into three distinct vectors:
+
+| Vector | Role | Technical Definition |
+| :--- | :--- | :----- |
+| **Query ($Q$)** | The "Searcher" | Represents what the current word is looking for. |
+| **Key ($K$)** | The "Metadata" | Represents the indexable features of other words. |
+| **Value ($V$)** | The "Content" | The actual semantic information to be extracted. |
+
+> **The Score:** The dot product $Q \cdot K^T$ measures the "Alignment" or "Relevance" between words.
+
+::: {.notes}
+"To implement this 'global look,' we use three vectors: Query, Key, and Value. Think of it like searching for a book in a library. Your search term is the **Query**. The metadata on the book's spine (title, author, genre) is the **Key**. The actual knowledge inside the book is the **Value**. 
+
+We take the dot product of your Query and every Key in the library. If they align well, we give that book a high score and 'read' more of its Value. In an LLM, this happens for every word in the sentence simultaneously."
+:::
+
+## 1.2. The Mathematical Engine {.center}
+
+$$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V$$
+
+* **$Q, K \in \mathbb{R}^{n \times d_k}$**: $d_k$ is the dimension of the key space.
+* **$K^T$ (Transpose)**: Essential for calculating the pairwise dot product between all queries and keys.
+* **The Result ($n \times n$)**: A square matrix representing the "relevance" of each word to every other word in the sequence.
+* **The Scaling Factor ($\sqrt{d_k}$)**: Prevents the dot products from growing too large in high-dimensional space.
+
+::: {.notes}
+"Notice the superscript T. As we know from linear algebra, this is the transpose of the Key matrix. We need this so we can perform matrix multiplication between Q and K. The result is an n-by-n matrix where every cell (i, j) tells us how much word 'i' should focus on word 'j'. This is essentially a massive similarity matrix."
+:::
+
+## 1.3. Why Scale by $\sqrt{d_k}$? 
+
+### A Statistical Proof
+
+Assume $q_i$ and $k_i$ are independent random variables with $E[q_i] = E[k_i] = 0$ and $Var(q_i) = Var(k_i) = 1$. Let $S = \sum_{i=1}^{d_k} q_i k_i$.
+
+::: {.fragment}
+**1. Expected Value of the Dot Product:**
+$$E[S] = \sum_{i=1}^{d_k} E[q_i]E[k_i] = \sum_{i=1}^{d_k} (0)(0) = 0$$
+:::
+
+::: {.fragment}
+**2. Variance of the Dot Product:**
+$$Var(S) = \sum_{i=1}^{d_k} Var(q_i k_i) = \sum_{i=1}^{d_k} [E(q_i^2)E(k_i^2) - (E(q_i)E(k_i))^2]$$
+:::
+
+::: {.fragment}
+$$Var(S) = \sum_{i=1}^{d_k} [1 \cdot 1 - 0] = d_k$$
+:::
+
+::: {.fragment}
+**3. The Resulting Problem:**
+Large $d_k \implies$ Large Variance. This pushes **Softmax** into extreme regions where gradients vanish.
+:::
+
+::: {.fragment}
+**4. The Statistical Fix:**
+Dividing by $\sqrt{d_k}$ ensures that $Var\left(\frac{S}{\sqrt{d_k}}\right) = \frac{1}{d_k} Var(S) = 1$.
+:::
+
+::: {.notes}
+"Let's walk through this step-by-step. 
+[Click] First, we assume our vectors are standardized. The expected value of their dot product is naturally zero.
+[Click] But look at the variance. Using the property of independent variables...
+[Click] we see the variance is exactly equal to the dimension d_k. 
+[Click] This is dangerous. High variance means the softmax becomes 'peaky,' killing our gradients.
+[Click] By dividing by the square root of d_k, we pull that variance back to 1, keeping our training stable. This is a classic normalization technique."
+:::
+## 1.4. Numerical Walkthrough: The Scaling Effect {.scrollable}
+
+### Sentence: "Statistics is powerful" ($d_k = 3$)
+
+Let's compute how much the word **"Statistics"** ($q_1$) attends to the whole sentence
+
+($k_1, k_2, k_3$).
+
+```{r}
+#| echo: true
+# 1. Setup the Vectors for "Statistics is powerful"
+q1 <- c(2, 0, 0)
+k1 <- c(2, 0, 0) # Statistics
+k2 <- c(0, 2, 0) # is
+k3 <- c(1, 1, 1) # powerful
+dk <- 3
+
+# 2. Compute Raw Scores (Dot Products)
+s1 <- sum(q1 * k1)
+s2 <- sum(q1 * k2)
+s3 <- sum(q1 * k3)
+raw_scores <- c(s1, s2, s3)
+
+# 3. Scaling
+scaling_factor <- sqrt(dk)
+scaled_scores <- raw_scores / scaling_factor
+
+# 4. Softmax Function
+softmax <- function(x) exp(x) / sum(exp(x))
+
+# 5. Calculate final weights
+unscaled_w <- softmax(raw_scores)
+scaled_w   <- softmax(scaled_scores)
+
+```
+
+::: {.fragment}
+
+**1. Simplified Embeddings:**
+
+* $x_1$ (Statistics): $[2, 0, 0]$
+
+* $x_2$ (is): $[0, 2, 0]$
+
+* $x_3$ (powerful): $[1, 1, 1]$
+
+:::
+
+::: {.fragment}
+1. Raw Dot-Products ($Q \cdot K^T$): The scores for (Statistics, is, powerful) are **`r s1`**, **`r s2`**, and **`r s3`**.
+Without scaling, the Attention weights are **`r round(unscaled_w[1]*100, 1)`%**, **`r round(unscaled_w[2]*100, 1)`%**, and **`r round(unscaled_w[3]*100, 1)`%**.
+:::
+
+::: {.fragment}
+2. Applying the Stabilizer ($\sqrt{d_k}$): We divide by $\sqrt{`r dk`}$ ($\approx `r round(scaling_factor, 2)`$).The scaled scores become **`r round(scaled_scores[1], 2)`**, **`r round(scaled_scores[2], 2)`**, and **`r round(scaled_scores[3], 2)`**.
+:::
+
+::: {.fragment}
+3. The Aligned Probability Distribution: The final weights are **`r round(scaled_w[1]*100, 1)`%**, **`r round(scaled_w[2]*100, 1)`%**, and **`r round(scaled_w[3]*100, 1)`%**.
+:::
+
+::: {.fragment}
+Statistical Observation: Scaling redistributed the "Attention Budget." The probability assigned to the context word "powerful" jumped from `r round(unscaled_w[3]*100, 1)`% to `r round(scaled_w[3]*100, 1)`%—a relative increase of **`r round((scaled_w[3]/unscaled_w[3] - 1)*100, 0)`%**.
+:::
+
+::: {.notes}
+"I’ve designed this slide so R handles the math live. Notice step 1: without scaling, the subject 'Statistics' hoards nearly 87% of the attention. It's almost 'blind' to the rest of the sentence.
+
+By step 3, after dividing by the square root of the dimension, the distribution flattens. We've effectively doubled the attention on the adjective 'powerful,' allowing the Transformer to actually link the subject to its descriptor."
+:::
+
+## 1.5 Numerical Walkthrough: The Transformation {scrollable="true"}
+
+```{r}
+#| echo: true
+# 1. Setup the Vectors (d_k = 3)
+q1 <- c(2, 0, 0)
+k1 <- c(2, 0, 0); k2 <- c(0, 2, 0); k3 <- c(1, 1, 1)
+v1 <- c(1.2, -0.5, 0.1); v2 <- c(0.1, 0.8, -0.2); v3 <- c(-0.3, 1.5, 0.9)
+dk <- 3
+
+# 2. Compute Raw Scores and Softmax
+raw_scores <- c(sum(q1*k1), sum(q1*k2), sum(q1*k3))
+softmax <- function(x) exp(x) / sum(exp(x))
+
+# 3. Apply Scaling
+scaled_w <- softmax(raw_scores / sqrt(dk))
+unscaled_w <- softmax(raw_scores)
+
+# 4. Final Attention Output (Weighted Sum of Values)
+z1 <- (scaled_w[1] * v1) + (scaled_w[2] * v2) + (scaled_w[3] * v3)
+```
+
+We compute how "Statistics" ($q_1$) transforms based on its context.
+
+::: {.fragment}
+1. Pairwise Similarity ($Q \cdot K^T$): The raw dot-products are `r raw_scores[1]`, `r raw_scores[2]`, and `r raw_scores[3]`.<br>
+Without scaling, "Statistics" hoards `r round(unscaled_w[1]*100, 1)`% of the attention.
+:::
+
+::: {.fragment}
+2. Scaling & Softmax ($\sqrt{d_k} \approx `r round(sqrt(dk), 2)`$): After scaling, the attention weights redistribute:`r round(scaled_w[1]*100, 1)`% (Statistics) | `r round(scaled_w[2]*100, 1)`% (is) | `r round(scaled_w[3]*100, 1)`% (powerful).
+:::
+
+::: {.fragment}
+3. The Value Mapping ($V$): We multiply these weights by the content vectors:
+* $v_{Statistics} = [`r v1`]$
+* $v_{is} = [`r v2`]$
+* $v_{powerful} = [`r v3`]$.
+:::
+
+::: {.fragment}
+4. Final Contextual Output ($Z_1$): $Z_1 = \sum w_i v_i = [\mathbf{`r round(z1[1], 3)`, `r round(z1[2], 3)`, `r round(z1[3], 3)`}]$
+:::
+
+::: {.fragment}
+The Result: $Z_1$ is no longer just "Statistics." Because it now carries `r round(scaled_w[3]*100, 0)`% of the value from "powerful", its vector position in the next layer will reflect this semantic relationship.
+:::
+
+::: {.notes}
+"This completes the circuit. We used the Keys to find out who to listen to, and the Values to actually change the word's meaning. As you can see from the inline R results, the final vector Z has been pulled toward the meaning of 'powerful' thanks to our scaling factor preventing the softmax from saturating."
+:::
+
+# 2. RLHF & Human Alignment
+
+## 2.1. The Gap Between Prediction and Utility {.center}
+
+* **The Reality:** A base LLM is a "Stochastic Parrot." It is trained to maximize the likelihood of the next token based on internet data.
+* **The Conflict:**
+    * **Statistically Likely:** Replicating biases, toxicity, or providing dangerous instructions found in training data.
+    * **Humanly Useful:** Being safe, helpful, and following specific intent.
+* **The Goal:** Align the model with the **3 H's**:
+    * **Helpfulness:** Following instructions accurately.
+    * **Honesty:** Minimizing hallucinations.
+    * **Harmlessness:** Refusing unsafe or biased queries.
+
+::: {.notes}
+"We have now seen how the 'Engine' works. Attention gives the model the ability to understand complex relationships. However, in Statistics, we know that a model is only as good as its objective function. 
+
+A base model's objective is simply 'Next-Token Prediction.' If the most probable next word is harmful, the base model will say it. 
+"Now, how do we mathematically quantify 'good' behavior? We use a classic statistical model for preferences..."
+:::
+
+## 2.2. The Bradley-Terry Model
+### Quantifying "Vibes" into Statistics
+
+Humans are inconsistent at absolute grading (1-10) but excel at **Pairwise Comparison** (A vs B).
+
+::: {.fragment}
+**The Statistical Foundation:**
+We assume every response $i$ has an underlying latent reward $r_i$. The probability that a human prefers response $i$ over $j$ is:
+$$P(i \succ j) = \frac{\exp(r_i)}{\exp(r_i) + \exp(r_j)}$$
+:::
+
+::: {.fragment}
+**The Reward Model ($r_{\theta}$):**
+We train a neural network to predict these scalar rewards by maximizing the log-likelihood of the human-observed preferences:
+$$L = -\log(\sigma(r_{\theta}(x, y_w) - r_{\theta}(x, y_l)))$$
+
+* $y_w$: The "Winning" (preferred) response.
+
+* $y_l$: The "Losing" (rejected) response.
+
+:::
+
+::: {.fragment}
+**Goal:** Maximize the "Reward Gap" between the preferred and non-preferred answer.
+:::
+
+::: {.notes}
+"How do we teach a computer what 'better' means? We use the Bradley-Terry model—a classic in psychometrics and sports ranking. 
+
+[Click] We don't ask humans for a score; we ask them to pick the better answer. 
+[Click] We then train a 'Judge' model—our Reward Model—to predict these preferences. The math here is simple logistic regression: we want to ensure the reward for the preferred answer is significantly higher than the reward for the rejected one. 
+[Click] This turns subjective human judgment into a mathematical signal that we can use to optimize the LLM."
+:::
+
+## The RLHF Objective
+### Why we need a "Statistical Leash"
+
+During Reinforcement Learning (**PPO**), the model tries to maximize the human reward. However, models are "lazy"—they will find "hacks" to get high scores without being truly helpful.
+
+::: {.fragment}
+**The Aligned Reward Function:**
+$$R(x, y) = r_{\phi}(x, y) - \beta \text{ } \mathbf{D_{KL}}(\pi_{\theta}(y|x) \parallel \pi_{ref}(y|x))$$
+:::
+
+::: {.fragment}
+* **$r_{\phi}(x, y)$:** The reward score from our "Judge" (the Bradley-Terry model).
+* **$\pi_{\theta}$:** The current policy (the model we are training).
+* **$\pi_{ref}$:** The original, frozen SFT model (the "Anchor").
+* **$\beta$:** The penalty coefficient.
+:::
+
+::: {.fragment}
+**The Concept of Reward Hacking:**
+Without the KL penalty, the model might learn that repeating the word "Helpful" 100 times maximizes the reward. The KL term forces the model to stay "linguistically similar" to a human-like distribution.
+:::
+
+::: {.notes}
+"Now we reach the optimization stage. We want to maximize the reward, but there's a problem in Reinforcement Learning called 'Reward Hacking.' 
+
+[Click] If the Reward Model likes a certain pattern, the LLM will exploit it to the point of nonsense just to get a high score. 
+[Click] We fix this using the KL-Divergence. For the statisticians here, you’ll recognize this as the measure of how one probability distribution diverges from a second, reference distribution. 
+[Click] By subtracting the KL divergence from the reward, we ensure the model finds a 'better' answer without drifting away from the natural structure of human language. It's a balance between being helpful and being coherent."
+D_kl: Kullback–Leibler (KL) Divergence
+:::
+
+## Conclusion {.center}
+### The Synergy of Math and Ethics
+
+* **Topic 1: Self-Attention**
+    * The **Engine** that enables global context.
+    * **Scaling ($\sqrt{d_k}$):** The statistical stabilizer that prevents gradient collapse and ensures the model is actually trainable.
+
+* **Topic 2: RLHF**
+    * The **Steering** that aligns raw probability with human utility.
+    * **KL-Divergence:** The mathematical anchor that keeps the model coherent and safe during optimization.
+
+> **Final Thought:** Large Language Models represent the convergence of high-dimensional Linear Algebra and Preference-based Statistics.
+
+::: {.notes}
+"To wrap up, we've looked at the engine and the steering. Attention gives the model its 'brain'—the ability to see connections across vast amounts of data—and the scaling factor we proved earlier keeps that brain stable. 
+
+RLHF then takes that raw power and gives it a conscience. By using human preference and statistical penalties like KL-Divergence, we ensure that the model isn't just predicting the most likely word, but the most helpful one. 
+
+For those of us in Statistics, these models are the ultimate proof of how classic theories—from dot products to Bradley-Terry—can be scaled to create something that feels like intelligence. Thank you."
+:::
+
+# Thank You!<br>
+ Questions?
+
